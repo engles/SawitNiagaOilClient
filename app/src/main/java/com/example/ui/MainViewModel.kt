@@ -6,11 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.ServerPreferences
 import com.example.data.model.AppNotification
 import com.example.data.model.Order
-import com.example.data.model.OrderItem
 import com.example.data.model.OrderReport
 import com.example.data.model.PaymentBreakdown
-import com.example.data.model.PosSaleRequest
-import com.example.data.model.PosSaleResponse
 import com.example.data.model.Product
 import com.example.data.model.Setoran
 import com.example.data.remote.SawitApiService
@@ -32,11 +29,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-enum class AdminTab(val index: Int) {
+enum class ClientTab(val index: Int) {
     ORDERS(0),
     REPORTS(1),
-    SETORAN(2),
-    PRODUCTS(3)
+    SETORAN(2)
 }
 
 data class OrdersUiState(
@@ -80,28 +76,15 @@ data class SetoranUiState(
     val error: String? = null
 )
 
-data class ProductsUiState(
-    val products: List<Product> = emptyList(),
-    val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val error: String? = null
-)
-
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = ServerPreferences(application)
     private val api = SawitApiService()
 
-    private val _activeTab = MutableStateFlow(AdminTab.ORDERS)
-    val activeTab: StateFlow<AdminTab> = _activeTab.asStateFlow()
+    private val _activeTab = MutableStateFlow(ClientTab.ORDERS)
+    val activeTab: StateFlow<ClientTab> = _activeTab.asStateFlow()
 
     private val _baseUrl = MutableStateFlow(SawitApiService.DEFAULT_BASE_URL)
     val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
-
-    private val _salesApiKey = MutableStateFlow("")
-    val salesApiKey: StateFlow<String> = _salesApiKey.asStateFlow()
-
-    private val _posCashierName = MutableStateFlow(ServerPreferences.DEFAULT_POS_CASHIER)
-    val posCashierName: StateFlow<String> = _posCashierName.asStateFlow()
 
     private val _notifications = MutableStateFlow<List<AppNotification>>(emptyList())
     val notifications: StateFlow<List<AppNotification>> = _notifications.asStateFlow()
@@ -114,9 +97,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _setoranState = MutableStateFlow(SetoranUiState())
     val setoranState: StateFlow<SetoranUiState> = _setoranState.asStateFlow()
-
-    private val _productsState = MutableStateFlow(ProductsUiState())
-    val productsState: StateFlow<ProductsUiState> = _productsState.asStateFlow()
 
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarEvents: SharedFlow<String> = _snackbarEvents.asSharedFlow()
@@ -150,6 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var cachedSetoranList: List<Setoran> = emptyList()
     private var cachedCompletedOrders: List<Order> = emptyList()
     private var cachedSetoranAllReport: OrderReport? = null
+    private var cachedProducts: List<Product> = emptyList()
     private var hasLoadedSetoranOnce = false
 
     companion object {
@@ -199,12 +180,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _baseUrl.value = savedUrl
             api.updateBaseUrl(savedUrl)
 
-            val savedSalesApiKey = preferences.salesApiKeyFlow.first()
-            _salesApiKey.value = savedSalesApiKey
-
-            val savedCashierName = preferences.posCashierNameFlow.first()
-            _posCashierName.value = savedCashierName
-
             OrderNotificationWorker.schedule(getApplication())
             if (savedMonitor && NotificationHelper.hasNotificationPermission(getApplication())) {
                 OrderMonitorService.start(getApplication())
@@ -214,7 +189,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             loadOrders()
             loadReports()
             loadSetoran()
-            loadProducts()
 
             launch {
                 while (isActive) {
@@ -282,41 +256,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updatePosCashierName(rawName: String) {
-        val clean = rawName.trim().ifEmpty { ServerPreferences.DEFAULT_POS_CASHIER }
-        _posCashierName.value = clean
-        viewModelScope.launch {
-            preferences.savePosCashierName(clean)
-            _snackbarEvents.tryEmit("Kasir / Sales POS disimpan: $clean")
-        }
-    }
-
-    fun selectTab(tab: AdminTab) {
+    fun selectTab(tab: ClientTab) {
         _activeTab.value = tab
         when (tab) {
-            AdminTab.ORDERS -> loadOrders(silent = _ordersState.value.orders.isNotEmpty())
-            AdminTab.REPORTS -> loadReports(silent = _reportsState.value.report != null)
-            AdminTab.SETORAN -> loadSetoran(silent = _setoranState.value.list.isNotEmpty())
-            AdminTab.PRODUCTS -> loadProducts(silent = _productsState.value.products.isNotEmpty())
+            ClientTab.ORDERS -> loadOrders(silent = _ordersState.value.orders.isNotEmpty())
+            ClientTab.REPORTS -> loadReports(silent = _reportsState.value.report != null)
+            ClientTab.SETORAN -> loadSetoran(silent = _setoranState.value.list.isNotEmpty())
         }
     }
 
-    fun updateServerUrl(rawUrl: String, rawSalesApiKey: String = _salesApiKey.value) {
+    fun updateServerUrl(rawUrl: String) {
         viewModelScope.launch {
             val clean = SawitApiService.sanitizeUrl(rawUrl)
-            val cleanKey = rawSalesApiKey.trim()
             preferences.saveBaseUrl(clean)
-            preferences.saveSalesApiKey(cleanKey)
             preferences.resetLastNotifiedId()
             api.updateBaseUrl(clean)
             _baseUrl.value = clean
-            _salesApiKey.value = cleanKey
             lastSeenNotifId = 0
             pollNotifications(initial = true)
             loadOrders()
             loadReports()
             loadSetoran()
-            loadProducts()
             _snackbarEvents.tryEmit("Pengaturan server disimpan: $clean")
         }
     }
@@ -424,108 +384,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun createOrder(
-        draftOrder: Order,
-        onSuccess: (Order) -> Unit
-    ) {
-        viewModelScope.launch {
-            try {
-                val created = api.createOrder(
-                    customerName = draftOrder.customerName,
-                    storeName = draftOrder.storeName,
-                    phone = draftOrder.phone,
-                    address = draftOrder.address,
-                    paymentMethod = draftOrder.paymentMethod,
-                    notes = draftOrder.notes,
-                    items = draftOrder.items,
-                    totalLiters = draftOrder.totalLiters,
-                    totalAmount = draftOrder.totalAmount,
-                    totalBuyAmount = draftOrder.totalBuyAmount
-                )
-                val resolved = if (created.createdAt.isBlank()) {
-                    created.copy(createdAt = draftOrder.createdAt)
-                } else created
-                _snackbarEvents.tryEmit("Order ${resolved.orderCode} berhasil dibuat")
-                loadOrders()
-                loadReports(silent = true)
-                loadProducts(silent = true)
-                onSuccess(resolved)
-            } catch (e: Exception) {
-                _snackbarEvents.tryEmit(e.message ?: "Gagal menyimpan order")
-            }
-        }
-    }
-
-    fun submitPosSale(
-        request: PosSaleRequest,
-        onResult: (Result<Pair<PosSaleResponse, Order>>) -> Unit
-    ) {
-        viewModelScope.launch {
-            try {
-                val response = api.addPosSale(request, _salesApiKey.value)
-                val productsBySku = _productsState.value.products
-                    .filter { it.sku.isNotBlank() }
-                    .associateBy { it.sku.trim().uppercase() }
-                val productsByName = _productsState.value.products
-                    .associateBy { it.name.trim().lowercase() }
-
-                val orderItems = response.items.mapIndexed { idx, respItem ->
-                    val matchedProduct = productsBySku[respItem.kodeBarang.trim().uppercase()]
-                        ?: productsByName[respItem.namaBarang.trim().lowercase()]
-                    val litersUnit = matchedProduct?.liters ?: 1.0
-                    val buyUnit = matchedProduct?.buyPrice?.takeIf { it > 0 } ?: respItem.hargaJualStandard
-                    val displayName = if (matchedProduct != null) {
-                        "${matchedProduct.name} (${matchedProduct.variant})"
-                    } else {
-                        respItem.namaBarang
-                    }
-                    OrderItem(
-                        id = respItem.saleId.takeIf { it > 0 } ?: (idx + 1),
-                        productId = matchedProduct?.id ?: 0,
-                        productName = displayName,
-                        qty = respItem.qty,
-                        unitPrice = respItem.hargaJualLapangan,
-                        unitBuyPrice = buyUnit,
-                        litersPerUnit = litersUnit,
-                        subtotal = respItem.hargaLapangan,
-                        buySubtotal = buyUnit * respItem.qty
-                    )
-                }
-
-                val totalLiters = orderItems.sumOf { it.qty * it.litersPerUnit }
-                val totalBuyAmount = orderItems.sumOf { it.buySubtotal }
-                val receiptOrder = Order(
-                    id = response.orderId,
-                    orderCode = response.noTrx,
-                    customerName = request.namaToko.trim(),
-                    storeName = request.namaToko.trim(),
-                    phone = request.phone.trim().ifEmpty { "-" },
-                    address = request.address.trim().ifEmpty { "-" },
-                    paymentMethod = request.paymentMethod.trim().ifEmpty { "Tunai" },
-                    notes = request.notes.trim().ifEmpty { "-" },
-                    totalLiters = totalLiters,
-                    totalAmount = response.totalHargaLapangan,
-                    totalBuyAmount = totalBuyAmount,
-                    status = response.orderStatus.ifBlank { "selesai" },
-                    createdAt = request.tanggal.trim().ifEmpty { Formatters.todayIsoDate() } + "T" +
-                        Formatters.nowUtcTimestamp().substringAfter("T"),
-                    items = orderItems
-                )
-
-                _snackbarEvents.tryEmit(
-                    response.message.ifBlank { "Transaksi ${response.noTrx} berhasil disimpan" }
-                )
-                loadOrders(silent = true)
-                loadReports(silent = true)
-                loadSetoran(silent = true)
-                loadProducts(silent = true)
-                onResult(Result.success(response to receiptOrder))
-            } catch (e: Exception) {
-                onResult(Result.failure(e))
-            }
-        }
-    }
-
     fun changeOrderStatus(order: Order, nextStatus: String) {
         viewModelScope.launch {
             try {
@@ -616,7 +474,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val ordersDeferred = async { api.fetchOrders("semua") }
                     val setoranDeferred = async { api.fetchSetoran() }
                     val productsDeferred = async {
-                        runCatching { api.fetchProducts() }.getOrElse { _productsState.value.products }
+                        runCatching { api.fetchProducts().also { cachedProducts = it } }
+                            .getOrElse { cachedProducts }
                     }
                     if (startIso != null && endIso != null) {
                         val orders = ordersDeferred.await()
@@ -1018,119 +877,5 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
-
-    // --- PRODUCTS ---
-    fun loadProducts(silent: Boolean = false, isPullRefresh: Boolean = false) {
-        viewModelScope.launch {
-            if (!silent) {
-                _productsState.update {
-                    it.copy(
-                        isLoading = !isPullRefresh,
-                        isRefreshing = isPullRefresh,
-                        error = null
-                    )
-                }
-            }
-            try {
-                val list = api.fetchProducts()
-                _productsState.update {
-                    it.copy(
-                        products = list,
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = null
-                    )
-                }
-            } catch (e: Exception) {
-                _productsState.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        error = if (silent && it.products.isNotEmpty()) it.error else (e.message ?: "Error memuat produk")
-                    )
-                }
-                if (!silent) {
-                    _snackbarEvents.tryEmit("Error memuat produk: ${e.message}")
-                }
-            }
-        }
-    }
-
-    fun saveProduct(
-        existingId: Int?,
-        name: String,
-        variant: String,
-        liters: Double,
-        buyPrice: Int,
-        price: Int,
-        stock: Int,
-        category: String,
-        sku: String
-    ) {
-        viewModelScope.launch {
-            try {
-                if (existingId != null) {
-                    api.updateProduct(
-                        productId = existingId,
-                        name = name,
-                        variant = variant,
-                        liters = liters,
-                        buyPrice = buyPrice,
-                        price = price,
-                        stock = stock,
-                        category = category,
-                        sku = sku
-                    )
-                    _snackbarEvents.tryEmit("$name ($variant) diperbarui")
-                } else {
-                    api.createProduct(
-                        name = name,
-                        variant = variant,
-                        liters = liters,
-                        buyPrice = buyPrice,
-                        price = price,
-                        stock = stock,
-                        category = category,
-                        sku = sku
-                    )
-                    _snackbarEvents.tryEmit("$name ($variant) ditambahkan ke form order")
-                }
-                loadProducts()
-            } catch (e: Exception) {
-                _snackbarEvents.tryEmit(e.message ?: "Gagal menyimpan produk")
-            }
-        }
-    }
-
-    fun deleteProduct(product: Product) {
-        if (!_isAdminLoggedIn.value) {
-            _snackbarEvents.tryEmit("Login admin diperlukan untuk menghapus produk")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                api.deleteProduct(product.id)
-                _snackbarEvents.tryEmit("${product.name} dihapus")
-                loadProducts()
-            } catch (e: Exception) {
-                _snackbarEvents.tryEmit(e.message ?: "Gagal menghapus produk")
-            }
-        }
-    }
-
-    fun deleteAllProducts() {
-        if (!_isAdminLoggedIn.value) {
-            _snackbarEvents.tryEmit("Login admin diperlukan untuk menghapus semua produk")
-            return
-        }
-        viewModelScope.launch {
-            try {
-                api.deleteAllProducts()
-                _snackbarEvents.tryEmit("Semua produk berhasil dihapus")
-                loadProducts()
-            } catch (e: Exception) {
-                _snackbarEvents.tryEmit(e.message ?: "Gagal menghapus semua produk")
-            }
-        }
-    }
 }
+

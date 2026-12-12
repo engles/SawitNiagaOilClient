@@ -3,11 +3,7 @@ package com.example.data.remote
 import com.example.BuildConfig
 import com.example.data.model.AppNotification
 import com.example.data.model.Order
-import com.example.data.model.OrderItem
 import com.example.data.model.OrderReport
-import com.example.data.model.PosPriceMode
-import com.example.data.model.PosSaleRequest
-import com.example.data.model.PosSaleResponse
 import com.example.data.model.Product
 import com.example.data.model.Setoran
 import kotlinx.coroutines.Dispatchers
@@ -56,79 +52,6 @@ class SawitApiService(
                 for (i in 0 until arr.length()) {
                     arr.optJSONObject(i)?.let { add(Order.fromJson(it)) }
                 }
-            }
-        }
-    }
-
-    suspend fun createOrder(
-        customerName: String,
-        storeName: String,
-        phone: String,
-        address: String,
-        paymentMethod: String,
-        notes: String,
-        items: List<OrderItem>,
-        totalLiters: Double,
-        totalAmount: Int,
-        totalBuyAmount: Int
-    ): Order = withContext(Dispatchers.IO) {
-        val itemsArray = JSONArray().apply {
-            items.forEach { item ->
-                put(
-                    JSONObject()
-                        .put("product_id", item.productId)
-                        .put("product_name", item.productName)
-                        .put("qty", item.qty)
-                        .put("unit_price", item.unitPrice)
-                        .put("unit_buy_price", item.unitBuyPrice)
-                        .put("liters_per_unit", item.litersPerUnit)
-                        .put("subtotal", item.subtotal)
-                        .put("buy_subtotal", item.buySubtotal)
-                )
-            }
-        }
-        val payload = JSONObject()
-            .put("customer_name", customerName)
-            .put("store_name", storeName)
-            .put("phone", phone)
-            .put("address", address)
-            .put("payment_method", paymentMethod)
-            .put("notes", notes)
-            .put("total_liters", totalLiters)
-            .put("total_amount", totalAmount)
-            .put("total_buy_amount", totalBuyAmount)
-            .put("items", itemsArray)
-            .toString()
-
-        val req = Request.Builder()
-            .url("$baseUrl/api/orders")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-        client.newCall(req).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            if (res.code != 201 && !res.isSuccessful) {
-                throw IllegalStateException("Gagal membuat order (${res.code})")
-            }
-            val obj = runCatching { JSONObject(body) }.getOrNull()
-            if (obj != null && (obj.has("order_code") || obj.has("id"))) {
-                Order.fromJson(obj)
-            } else {
-                Order(
-                    id = 0,
-                    orderCode = obj?.optString("order_code")?.takeIf { it.isNotBlank() } ?: "ORD-BARU",
-                    customerName = customerName,
-                    storeName = storeName,
-                    phone = phone,
-                    address = address,
-                    paymentMethod = paymentMethod,
-                    notes = notes,
-                    totalLiters = totalLiters,
-                    totalAmount = totalAmount,
-                    totalBuyAmount = totalBuyAmount,
-                    status = "baru",
-                    createdAt = "",
-                    items = items
-                )
             }
         }
     }
@@ -292,97 +215,6 @@ class SawitApiService(
         }
     }
 
-    suspend fun createProduct(
-        name: String,
-        variant: String,
-        liters: Double,
-        buyPrice: Int,
-        price: Int,
-        stock: Int,
-        category: String,
-        sku: String = ""
-    ): Product = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("sku", sku)
-            .put("name", name)
-            .put("variant", variant)
-            .put("liters", liters)
-            .put("buy_price", buyPrice)
-            .put("price", price)
-            .put("stock", stock)
-            .put("category", category)
-            .toString()
-        val req = Request.Builder()
-            .url("$baseUrl/api/products")
-            .post(payload.toRequestBody(jsonMediaType))
-            .build()
-        client.newCall(req).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            if (res.code != 201 && !res.isSuccessful) {
-                throw IllegalStateException("Gagal menambahkan produk")
-            }
-            Product.fromJson(JSONObject(body))
-        }
-    }
-
-    suspend fun updateProduct(
-        productId: Int,
-        name: String,
-        variant: String,
-        liters: Double,
-        buyPrice: Int,
-        price: Int,
-        stock: Int,
-        category: String,
-        sku: String = ""
-    ): Product = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("sku", sku)
-            .put("name", name)
-            .put("variant", variant)
-            .put("liters", liters)
-            .put("buy_price", buyPrice)
-            .put("price", price)
-            .put("stock", stock)
-            .put("category", category)
-            .toString()
-        val req = Request.Builder()
-            .url("$baseUrl/api/products/$productId")
-            .patch(payload.toRequestBody(jsonMediaType))
-            .build()
-        client.newCall(req).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            if (!res.isSuccessful) {
-                throw IllegalStateException("Gagal memperbarui produk")
-            }
-            Product.fromJson(JSONObject(body))
-        }
-    }
-
-    suspend fun deleteProduct(productId: Int) = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$baseUrl/api/products/$productId")
-            .delete()
-            .build()
-        client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) {
-                throw IllegalStateException("Gagal menghapus produk")
-            }
-        }
-    }
-
-    suspend fun deleteAllProducts() = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url("$baseUrl/api/products")
-            .delete()
-            .build()
-        client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) {
-                throw IllegalStateException("Gagal menghapus semua produk")
-            }
-        }
-    }
-
     suspend fun fetchNotifications(): List<AppNotification> = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url("$baseUrl/api/notifications")
@@ -425,84 +257,6 @@ class SawitApiService(
             .patch("{}".toRequestBody(jsonMediaType))
             .build()
         client.newCall(req).execute().close()
-    }
-
-    suspend fun addPosSale(
-        request: PosSaleRequest,
-        apiKey: String = ""
-    ): PosSaleResponse = withContext(Dispatchers.IO) {
-        val itemsArray = JSONArray().apply {
-            request.items.forEach { item ->
-                val obj = JSONObject()
-                    .put("qty", item.qty)
-                    .put("harga_jual_standard", item.hargaJualStandard)
-                if (item.kodeBarang.isNotBlank()) {
-                    obj.put("kode_barang", item.kodeBarang.trim().uppercase())
-                }
-                if (item.namaBarang.isNotBlank()) {
-                    obj.put("nama_barang", item.namaBarang.trim())
-                }
-                if (item.feePerUnit != null) {
-                    obj.put("fee_per_unit", item.feePerUnit)
-                }
-                when (item.priceMode) {
-                    PosPriceMode.PER_UNIT -> obj.put("harga_jual_lapangan", item.lapanganInputValue)
-                    PosPriceMode.TOTAL_ITEM -> obj.put("harga_lapangan_total", item.lapanganInputValue)
-                }
-                put(obj)
-            }
-        }
-
-        val payload = JSONObject()
-            .put("nama_toko", request.namaToko.trim())
-            .put("user_at", request.userAt.trim().ifEmpty { "API-Sales" })
-            .put("payment_method", request.paymentMethod.trim().ifEmpty { "Tunai" })
-            .put("items", itemsArray)
-
-        if (request.tanggal.isNotBlank()) {
-            payload.put("tanggal", request.tanggal.trim())
-        }
-        if (request.noTrx.isNotBlank()) {
-            payload.put("no_trx", request.noTrx.trim())
-        }
-        if (request.phone.isNotBlank()) {
-            payload.put("phone", request.phone.trim())
-        }
-        if (request.address.isNotBlank()) {
-            payload.put("address", request.address.trim())
-        }
-        if (request.notes.isNotBlank()) {
-            payload.put("notes", request.notes.trim())
-        }
-
-        val reqBuilder = Request.Builder()
-            .url("$baseUrl/api/sales/add")
-            .post(payload.toString().toRequestBody(jsonMediaType))
-
-        val cleanKey = apiKey.trim()
-        if (cleanKey.isNotEmpty()) {
-            reqBuilder.addHeader("X-API-KEY", cleanKey)
-        }
-
-        client.newCall(reqBuilder.build()).execute().use { res ->
-            val body = res.body?.string().orEmpty()
-            val parsedObj = runCatching { JSONObject(body) }.getOrNull()
-            if (res.code != 201 && !res.isSuccessful) {
-                val serverMessage = parsedObj?.optString("message")?.takeIf { it.isNotBlank() }
-                throw IllegalStateException(
-                    serverMessage ?: "Gagal menyimpan transaksi POS (${res.code})"
-                )
-            }
-            if (parsedObj == null) {
-                throw IllegalStateException("Respons server POS tidak valid")
-            }
-            if (parsedObj.optString("status") == "error") {
-                throw IllegalStateException(
-                    parsedObj.optString("message").ifBlank { "Gagal menyimpan transaksi POS" }
-                )
-            }
-            PosSaleResponse.fromJson(parsedObj)
-        }
     }
 
     companion object {

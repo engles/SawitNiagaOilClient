@@ -34,21 +34,16 @@ import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PointOfSale
-import androidx.compose.material.icons.outlined.PostAdd
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -101,24 +96,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
-import com.example.data.local.ServerPreferences
 import com.example.data.model.AppNotification
-import com.example.data.model.Order
 import com.example.service.OrderMonitorService
 import com.example.service.OrderNotificationWorker
-import com.example.ui.components.OrderFormBottomSheet
-import com.example.ui.components.PosFormBottomSheet
-import com.example.ui.components.Receipt58mmPreviewDialog
 import com.example.ui.screens.IncomingOrdersScreen
 import com.example.ui.screens.OrderReportScreen
-import com.example.ui.screens.ProductsScreen
 import com.example.ui.screens.SetoranScreen
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSelesai
 import com.example.util.Receipt58mmPrinter
 
 private data class NavTabItem(
-    val tab: AdminTab,
+    val tab: ClientTab,
     val labelRes: Int,
     val titleRes: Int,
     val selectedIcon: ImageVector,
@@ -128,7 +117,7 @@ private data class NavTabItem(
 
 private val navItems = listOf(
     NavTabItem(
-        tab = AdminTab.ORDERS,
+        tab = ClientTab.ORDERS,
         labelRes = R.string.tab_orders,
         titleRes = R.string.title_orders,
         selectedIcon = Icons.Filled.ReceiptLong,
@@ -136,7 +125,7 @@ private val navItems = listOf(
         testTag = "nav_orders"
     ),
     NavTabItem(
-        tab = AdminTab.REPORTS,
+        tab = ClientTab.REPORTS,
         labelRes = R.string.tab_reports,
         titleRes = R.string.title_reports,
         selectedIcon = Icons.Filled.BarChart,
@@ -144,20 +133,12 @@ private val navItems = listOf(
         testTag = "nav_reports"
     ),
     NavTabItem(
-        tab = AdminTab.SETORAN,
+        tab = ClientTab.SETORAN,
         labelRes = R.string.tab_setoran,
         titleRes = R.string.title_setoran,
         selectedIcon = Icons.Filled.AccountBalanceWallet,
         unselectedIcon = Icons.Outlined.AccountBalanceWallet,
         testTag = "nav_setoran"
-    ),
-    NavTabItem(
-        tab = AdminTab.PRODUCTS,
-        labelRes = R.string.tab_products,
-        titleRes = R.string.title_products,
-        selectedIcon = Icons.Filled.Inventory2,
-        unselectedIcon = Icons.Outlined.Inventory2,
-        testTag = "nav_products"
     )
 )
 
@@ -169,10 +150,7 @@ fun SawitNiagaApp(
     val context = LocalContext.current
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val baseUrl by viewModel.baseUrl.collectAsStateWithLifecycle()
-    val salesApiKey by viewModel.salesApiKey.collectAsStateWithLifecycle()
-    val posCashierName by viewModel.posCashierName.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
-    val productsState by viewModel.productsState.collectAsStateWithLifecycle()
     val isAdminLoggedIn by viewModel.isAdminLoggedIn.collectAsStateWithLifecycle()
     val adminUsername by viewModel.adminUsername.collectAsStateWithLifecycle()
     val isDarkTheme by viewModel.isDarkTheme.collectAsStateWithLifecycle()
@@ -186,12 +164,8 @@ fun SawitNiagaApp(
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showServerDialog by remember { mutableStateOf(false) }
     var showEditReceiptSettingsDialog by remember { mutableStateOf(false) }
-    var showEditPosCashierDialog by remember { mutableStateOf(false) }
     var showLoginDialog by remember { mutableStateOf(false) }
     var showOptionMenu by remember { mutableStateOf(false) }
-    var showOrderFormSheet by remember { mutableStateOf(false) }
-    var showPosFormSheet by remember { mutableStateOf(false) }
-    var menuReceiptOrder by remember { mutableStateOf<Order?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -234,8 +208,8 @@ fun SawitNiagaApp(
         }
     }
 
-    BackHandler(enabled = activeTab != AdminTab.ORDERS) {
-        viewModel.selectTab(AdminTab.ORDERS)
+    BackHandler(enabled = activeTab != ClientTab.ORDERS) {
+        viewModel.selectTab(ClientTab.ORDERS)
     }
 
     val unreadCount = remember(notifications) { notifications.count { !it.isRead } }
@@ -333,49 +307,6 @@ fun SawitNiagaApp(
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text("Form POS")
-                                                Text(
-                                                    text = "Transaksi langsung selesai",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Outlined.PointOfSale,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            showOptionMenu = false
-                                            if (productsState.products.isEmpty()) {
-                                                viewModel.loadProducts(silent = true)
-                                            }
-                                            showPosFormSheet = true
-                                        },
-                                        modifier = Modifier.testTag("menu_item_form_pos")
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Form Order") },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Outlined.PostAdd,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            showOptionMenu = false
-                                            if (productsState.products.isEmpty()) {
-                                                viewModel.loadProducts(silent = true)
-                                            }
-                                            showOrderFormSheet = true
-                                        },
-                                        modifier = Modifier.testTag("menu_item_form_order")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
                                                 Text("Edit Teks Nota")
                                                 Text(
                                                     text = "$printReportTitle • Header & Footer",
@@ -397,31 +328,6 @@ fun SawitNiagaApp(
                                             showEditReceiptSettingsDialog = true
                                         },
                                         modifier = Modifier.testTag("menu_item_edit_receipt_settings")
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text("Setting Kasir / Sales POS")
-                                                Text(
-                                                    text = posCashierName,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Person,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        onClick = {
-                                            showOptionMenu = false
-                                            showEditPosCashierDialog = true
-                                        },
-                                        modifier = Modifier.testTag("menu_item_edit_pos_cashier")
                                     )
                                     DropdownMenuItem(
                                         text = {
@@ -540,18 +446,9 @@ fun SawitNiagaApp(
                             .widthIn(max = 840.dp)
                     ) {
                         when (activeTab) {
-                            AdminTab.ORDERS -> IncomingOrdersScreen(
-                                viewModel = viewModel,
-                                onOpenPosForm = {
-                                    if (productsState.products.isEmpty()) {
-                                        viewModel.loadProducts(silent = true)
-                                    }
-                                    showPosFormSheet = true
-                                }
-                            )
-                            AdminTab.REPORTS -> OrderReportScreen(viewModel = viewModel)
-                            AdminTab.SETORAN -> SetoranScreen(viewModel = viewModel)
-                            AdminTab.PRODUCTS -> ProductsScreen(viewModel = viewModel)
+                            ClientTab.ORDERS -> IncomingOrdersScreen(viewModel = viewModel)
+                            ClientTab.REPORTS -> OrderReportScreen(viewModel = viewModel)
+                            ClientTab.SETORAN -> SetoranScreen(viewModel = viewModel)
                         }
                     }
                 }
@@ -576,10 +473,9 @@ fun SawitNiagaApp(
     if (showServerDialog) {
         ServerConfigDialog(
             currentUrl = baseUrl,
-            currentSalesApiKey = salesApiKey,
             onDismiss = { showServerDialog = false },
-            onSave = { newUrl, newApiKey ->
-                viewModel.updateServerUrl(newUrl, newApiKey)
+            onSave = { newUrl ->
+                viewModel.updateServerUrl(newUrl)
                 showServerDialog = false
             }
         )
@@ -598,17 +494,6 @@ fun SawitNiagaApp(
                     rawFooter = newFooter
                 )
                 showEditReceiptSettingsDialog = false
-            }
-        )
-    }
-
-    if (showEditPosCashierDialog) {
-        EditPosCashierDialog(
-            currentName = posCashierName,
-            onDismiss = { showEditPosCashierDialog = false },
-            onSave = { newName ->
-                viewModel.updatePosCashierName(newName)
-                showEditPosCashierDialog = false
             }
         )
     }
@@ -635,69 +520,6 @@ fun SawitNiagaApp(
                 }
             )
         }
-    }
-    if (showOrderFormSheet) {
-        OrderFormBottomSheet(
-            products = productsState.products,
-            onDismiss = { showOrderFormSheet = false },
-            onPrintDraft = { draftOrder ->
-                showOrderFormSheet = false
-                menuReceiptOrder = draftOrder
-            },
-            onSaveAndPrint = { draftOrder ->
-                showOrderFormSheet = false
-                viewModel.createOrder(draftOrder) { createdOrder ->
-                    menuReceiptOrder = createdOrder
-                }
-            }
-        )
-    }
-
-    if (showPosFormSheet) {
-        PosFormBottomSheet(
-            products = productsState.products,
-            defaultUserAt = posCashierName,
-            onSaveDefaultCashier = { viewModel.updatePosCashierName(it) },
-            onDismiss = { showPosFormSheet = false },
-            onSubmit = { req, onResult ->
-                viewModel.submitPosSale(
-                    request = req,
-                    onResult = onResult
-                )
-            },
-            onSuccess = { _, receiptOrder ->
-                showPosFormSheet = false
-                menuReceiptOrder = receiptOrder
-            }
-        )
-    }
-
-    menuReceiptOrder?.let { order ->
-        Receipt58mmPreviewDialog(
-            order = order,
-            reportTitle = printReportTitle,
-            orderHeader = orderReceiptHeader,
-            orderFooter = orderReceiptFooter,
-            onDismiss = { menuReceiptOrder = null },
-            onPrint58mm = {
-                Receipt58mmPrinter.printOrderReceipt58mm(
-                    context = context,
-                    order = order,
-                    reportTitle = printReportTitle,
-                    orderHeader = orderReceiptHeader,
-                    orderFooter = orderReceiptFooter
-                )
-            },
-            onShareText = {
-                Receipt58mmPrinter.shareOrderReceiptText(
-                    context = context,
-                    order = order,
-                    reportTitle = printReportTitle,
-                    orderHeader = orderReceiptHeader,
-                    orderFooter = orderReceiptFooter
-                )
-            }
-        )
     }
 }
 
@@ -822,13 +644,10 @@ private fun NotificationsBottomSheet(
 @Composable
 private fun ServerConfigDialog(
     currentUrl: String,
-    currentSalesApiKey: String,
     onDismiss: () -> Unit,
-    onSave: (url: String, salesApiKey: String) -> Unit
+    onSave: (url: String) -> Unit
 ) {
     var urlInput by remember(currentUrl) { mutableStateOf(currentUrl) }
-    var apiKeyInput by remember(currentSalesApiKey) { mutableStateOf(currentSalesApiKey) }
-    var apiKeyVisible by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -848,33 +667,6 @@ private fun ServerConfigDialog(
                         .fillMaxWidth()
                         .testTag("server_url_input")
                 )
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    label = { Text("API Key POS (X-API-KEY Opsional)") },
-                    placeholder = { Text("Kosongkan jika SALES_API_KEY tidak aktif") },
-                    singleLine = true,
-                    visualTransformation = if (apiKeyVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = { apiKeyVisible = !apiKeyVisible }) {
-                            Icon(
-                                imageVector = if (apiKeyVisible) {
-                                    Icons.Outlined.VisibilityOff
-                                } else {
-                                    Icons.Outlined.Visibility
-                                },
-                                contentDescription = if (apiKeyVisible) "Sembunyikan API Key" else "Tampilkan API Key"
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("server_sales_api_key_input")
-                )
             }
         },
         dismissButton = {
@@ -884,7 +676,7 @@ private fun ServerConfigDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(urlInput, apiKeyInput) },
+                onClick = { onSave(urlInput) },
                 modifier = Modifier.testTag("save_server_url_button")
             ) {
                 Text(stringResource(R.string.action_save))
@@ -1010,7 +802,7 @@ private fun AdminLoginDialog(
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Masuk sebagai admin untuk mengaktifkan tombol hapus semua order, bersihkan setoran, dan hapus semua produk.",
+                    text = "Masuk sebagai admin untuk mengaktifkan tombol hapus semua order dan bersihkan setoran.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1096,55 +888,6 @@ private fun AdminLoginDialog(
 }
 
 @Composable
-private fun EditPosCashierDialog(
-    currentName: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    var nameInput by remember(currentName) { mutableStateOf(currentName) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Setting Kasir / Sales POS") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Nama kasir atau sales ini akan otomatis terisi di Form POS dan disimpan ke DataStore perangkat. Kosongkan untuk kembali ke default (${ServerPreferences.DEFAULT_POS_CASHIER}).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Nama Kasir / Sales") },
-                    placeholder = { Text(ServerPreferences.DEFAULT_POS_CASHIER) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("setting_pos_cashier_input")
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(nameInput) },
-                modifier = Modifier.testTag("save_pos_cashier_button")
-            ) {
-                Text(stringResource(R.string.action_save))
-            }
-        }
-    )
-}
-
-@Composable
 private fun AdminSessionDialog(
     username: String,
     onDismiss: () -> Unit,
@@ -1155,7 +898,7 @@ private fun AdminSessionDialog(
         title = { Text("Sesi Admin Aktif") },
         text = {
             Text(
-                text = "Anda sedang login sebagai \"$username\". Fitur Hapus Semua Order, Bersihkan Riwayat Setoran, dan Hapus Semua Produk sedang aktif.",
+                text = "Anda sedang login sebagai \"$username\". Fitur Hapus Semua Order dan Bersihkan Riwayat Setoran sedang aktif.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -1,13 +1,11 @@
 <resources>
-    <string name="app_name">SawitNiaga Admin</string>
+    <string name="app_name">SawitNiaga Client</string>
     <string name="tab_orders">Orderan</string>
     <string name="tab_reports">Laporan</string>
     <string name="tab_setoran">Setoran</string>
-    <string name="tab_products">Produk</string>
     <string name="title_orders">Orderan Masuk</string>
     <string name="title_reports">Laporan Orderan</string>
     <string name="title_setoran">Menu Setoran</string>
-    <string name="title_products">Produk Minyak</string>
     <string name="notif_channel_id">sawitniaga_orders</string>
     <string name="notif_channel_name">Notifikasi Orderan Masuk</string>
     <string name="notif_channel_desc">Pemberitahuan otomatis saat order minyak goreng baru masuk</string>

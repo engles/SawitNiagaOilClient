@@ -76,7 +76,7 @@ object NotificationHelper {
 
         return NotificationCompat.Builder(context, MONITOR_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("SawitNiaga Admin Aktif")
+            .setContentTitle("SawitNiaga Client Aktif")
             .setContentText("Memantau orderan baru secara otomatis di latar belakang")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
